@@ -577,6 +577,14 @@ class BSAIFastH3VSAStats:
     def INPUT_TYPES(cls):
         return {"required": {
             "model": ("MODEL",),
+        }, "optional": {
+            "after": ("*", {
+                "forceInput": True,
+                "tooltip": "接任意采样产物（CreateVideo 的 VIDEO / VAEDecode 的 IMAGE 等）。"
+                           "VSA 计数只在采样过程中累加，且补丁安装时会被清零，因此统计节点"
+                           "必须排在采样之后才有意义；不接此口时它会在采样前执行，必然全 0。"
+                           "建议同时把 model 接到 VSA 节点的输出（而不是加载器直出），"
+                           "否则 configured 恒为 None。"}),
         }}
 
     RETURN_TYPES = ("STRING",)
@@ -585,9 +593,16 @@ class BSAIFastH3VSAStats:
     CATEGORY = "BSAI/FastH3"
     OUTPUT_NODE = True
     DESCRIPTION = ("Read-only view of FastH3 VSA hit statistics (sparse/dense/native/torch/errors). "
-                   "A sparse count > 0 means VSA actually participated in sampling.")
+                   "A sparse count > 0 means VSA actually participated in sampling. "
+                   "Wire 'model' to the VSA node output and 'after' to the decoded video, "
+                   "otherwise the counters are read before sampling and always 0.")
 
-    def get_stats(self, model):
+    @classmethod
+    def IS_CHANGED(cls, model=None, after=None):
+        # 计数是进程级全局量，每次采样都会变化，必须重算而不能吃缓存。
+        return float("nan")
+
+    def get_stats(self, model, after=None):
         native_ok = _vsa._ck is not None and hasattr(_vsa._ck, "sol_attn")
         st = vsa_stats()
         cfg = model.model_options.get("transformer_options", {}).get("bsai_fasth3_vsa")
@@ -599,12 +614,15 @@ class BSAIFastH3VSAStats:
             f"  native backend available : {native_ok}",
             f"  configured               : {cfg}",
             f"  model shift (v/a)        : {shift_v} / {shift_a}",
+            f"  stats read point         : {'after sampling (' + type(after).__name__ + ')' if after is not None else 'BEFORE sampling -> zeros expected'}",
             f"  sparse calls             : {st['sparse']}",
             f"  dense  calls             : {st['dense']}",
             f"  native / torch           : {st['native']} / {st['torch']}",
             f"  errors (dense fallback)  : {st['errors']}",
         ]
-        return ("\n".join(lines),)
+        text = "\n".join(lines)
+        print(text, flush=True)
+        return (text,)
 
 
 NODE_CLASS_MAPPINGS = {

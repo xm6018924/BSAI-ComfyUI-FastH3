@@ -410,6 +410,7 @@ def make_vsa_override(*, backend, keep_frac, tau, min_tokens, sigma_start, sigma
                 if out is None:
                     _STATS["dense"] += 1
                     return dense()
+                _STATS["sparse"] += 1
                 if skip_output_reshape:
                     return out.transpose(1, 2)                 # BHND
                 return out.reshape(b, -1, heads * dim_head)
